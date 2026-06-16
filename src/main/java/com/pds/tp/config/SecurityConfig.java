@@ -1,0 +1,64 @@
+package com.pds.tp.config;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.csrf.CsrfFilter;
+
+@Configuration
+public class SecurityConfig {
+    private final HeaderRoleAuthenticationFilter headerRoleAuthenticationFilter;
+    private final RateLimitingFilter rateLimitingFilter;
+    private final AuditLogFilter auditLogFilter;
+
+    public SecurityConfig(HeaderRoleAuthenticationFilter headerRoleAuthenticationFilter,
+                          RateLimitingFilter rateLimitingFilter,
+                          AuditLogFilter auditLogFilter) {
+        this.headerRoleAuthenticationFilter = headerRoleAuthenticationFilter;
+        this.rateLimitingFilter = rateLimitingFilter;
+        this.auditLogFilter = auditLogFilter;
+    }
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    public SecurityFilterChain filterChain(HttpSecurity http) {
+        http
+                .authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers(
+                                "/v1/api/auth/register",
+                                "/v1/api/auth/login",
+                                "/v1/api/auth/*/verify-email",
+                                "/v1/api/auth/oauth/callback",
+                                "/swagger-ui/**", "/v3/api-docs/**")
+                        .permitAll()
+                        .requestMatchers(
+                                "/v1/api/scrims/*/acciones/*",
+                                "/v1/api/scrims/*/cancelar")
+                        .hasAnyRole("MOD", "ADMIN")
+                        .requestMatchers(
+                                "/v1/api/scrims/*/reportes",
+                                "/v1/api/players/**")
+                        .hasAnyRole("USER", "MOD", "ADMIN")
+                        .anyRequest().authenticated()
+                )
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .csrf(AbstractHttpConfigurer::disable)
+                .cors(Customizer.withDefaults())
+                .addFilterBefore(auditLogFilter, CsrfFilter.class)
+                .addFilterBefore(rateLimitingFilter, AnonymousAuthenticationFilter.class)
+                .addFilterBefore(headerRoleAuthenticationFilter, AnonymousAuthenticationFilter.class);
+
+        return http.build();
+    }
+}
